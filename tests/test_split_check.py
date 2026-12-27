@@ -1167,6 +1167,85 @@ def test_timestamp_outside_utc_range_reports_csv_location(tmp_path, stamp):
         check_split(train, test, "id", time_column="time")
 
 
+@pytest.mark.parametrize(
+    ("test_time", "minimum", "gap_seconds", "status"),
+    [
+        ("2026-05-03T01:00:00Z", 2.0, 176400.0, "PASS"),
+        ("2026-05-02T14:00:00+02:00", 1.5, 129600.0, "PASS"),
+        ("2026-05-02T11:59:59Z", 1.5, 129599.0, "FAIL"),
+        ("2026-05-01T02:00:00+02:00", 0.0, 0.0, "FAIL"),
+        ("2026-04-30T23:59:59Z", 0.0, -1.0, "FAIL"),
+    ],
+)
+def test_minimum_time_gap(tmp_path, test_time, minimum, gap_seconds, status):
+    header = ("source_id", "observed_at")
+    train = write_csv(tmp_path / "train.csv", [("t", "2026-05-01T00:00:00Z")], header=header)
+    test = write_csv(tmp_path / "test.csv", [("s", test_time)], header=header)
+
+    result = check_split(train, test, "source_id", time_column="observed_at", min_gap_days=minimum)
+    order = result["time_order"]
+
+    assert order["gap_seconds"] == gap_seconds
+    assert order["min_gap_days"] == minimum
+    assert order["overlapping"] is (gap_seconds <= 0)
+    assert order["affected_test_rows"] == int(gap_seconds <= 0)
+    assert result["status"] == status
+    assert result["requirement"] == f"time order and minimum time gap of {minimum} days"
+
+
+@pytest.mark.parametrize("value", ["-1", "nan", "inf", "-inf"])
+def test_cli_rejects_invalid_minimum_time_gap(value, capsys):
+    from ml_failure_lab.cli import main
+
+    with pytest.raises(SystemExit) as exc:
+        main(
+            [
+                "check-split",
+                "train.csv",
+                "test.csv",
+                "--id-column=source_id",
+                "--time-column=observed_at",
+                f"--min-gap-days={value}",
+            ]
+        )
+    assert exc.value.code == 2
+    assert "--min-gap-days must be finite and nonnegative" in capsys.readouterr().err
+
+
+def test_cli_requires_time_column_for_minimum_gap(capsys):
+    from ml_failure_lab.cli import main
+
+    with pytest.raises(SystemExit) as exc:
+        main(["check-split", "train.csv", "test.csv", "--id-column=source_id", "--min-gap-days=0"])
+    assert exc.value.code == 2
+    assert "--min-gap-days needs --time-column" in capsys.readouterr().err
+
+
+def test_cli_reports_minimum_time_gap_in_text_and_json(tmp_path, capsys):
+    from ml_failure_lab.cli import main
+
+    header = ("source_id", "observed_at")
+    train = write_csv(tmp_path / "train.csv", [("t", "2026-05-01")], header=header)
+    test = write_csv(tmp_path / "test.csv", [("s", "2026-05-02")], header=header)
+    args = [
+        "check-split",
+        str(train),
+        str(test),
+        "--id-column=source_id",
+        "--time-column=observed_at",
+        "--min-gap-days=1.5",
+    ]
+
+    assert main(args) == 1
+    assert "Time gap: 86400.0 seconds (minimum 1.5 days)" in capsys.readouterr().out
+    assert main([*args, "--json"]) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert report["time_order"]["gap_seconds"] == 86400.0
+    assert report["time_order"]["min_gap_days"] == 1.5
+    assert report["time_order"]["overlapping"] is False
+    assert report["status"] == "FAIL"
+
+
 def test_time_order_reports_all_four_bounds(tmp_path):
     header = ("source_id", "feature", "observed_at")
     train = write_csv(
@@ -1265,10 +1344,16 @@ def test_cli_prints_all_four_bounds_in_text_and_json(tmp_path):
         "earliest_test",
         "latest_test",
         "overlapping",
+        "gap_seconds",
+        "min_gap_days",
         "affected_test_rows",
         "affected_test_fraction",
     }
     assert order["latest_test"] == "2026-04-01T00:00:00+00:00"
+
+    assert order["min_gap_days"] is None
+    assert order["gap_seconds"] == 2419200.0
+    assert "Time gap:" not in text.stdout
 
     # without --time-column none of the four bounds is printed
     no_time = subprocess.run(

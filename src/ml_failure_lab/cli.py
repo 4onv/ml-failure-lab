@@ -35,6 +35,11 @@ def main(argv: list[str] | None = None) -> int:
         help="Timestamp column where training rows must be earlier than test rows",
     )
     split_parser.add_argument(
+        "--min-gap-days",
+        type=float,
+        help="Require at least this many days between training and test (needs --time-column)",
+    )
+    split_parser.add_argument(
         "--label-column",
         help="Class label column to compare across training and test splits",
     )
@@ -128,6 +133,7 @@ def main(argv: list[str] | None = None) -> int:
                 require_new_features=args.require_new_features,
                 no_examples=args.no_examples,
                 all_features=args.all_features,
+                min_gap_days=args.min_gap_days,
             )
         except (OSError, UnicodeError, csv.Error, ValueError) as error:
             parser.exit(2, f"Invalid split input: {error}\n")
@@ -173,6 +179,11 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"Latest training time: {time_order['latest_train']}")
                 print(f"Earliest test time: {time_order['earliest_test']}")
                 print(f"Latest test time: {time_order['latest_test']}")
+                if time_order["min_gap_days"] is not None:
+                    print(
+                        f"Time gap: {time_order['gap_seconds']} seconds "
+                        f"(minimum {time_order['min_gap_days']} days)"
+                    )
                 if time_order["overlapping"]:
                     print("Time order: training rows are not all earlier than test rows")
                     print(

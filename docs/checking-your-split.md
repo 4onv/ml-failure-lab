@@ -102,6 +102,12 @@ In JSON, `time_order.affected_test_rows` counts test rows at or before `latest_t
 
 All four bounds are reported (in UTC, whatever offset the file uses) so you can tell two different problems apart: here the periods interleave, but if the test period sat entirely inside the training one, `earliest_test` and `latest_test` would both fall between `earliest_train` and `latest_train`, which needs a different fix than a one-day touch.
 
+### Require a gap between training and test
+
+Add `--min-gap-days 1.5` alongside `--time-column recorded_at` to require 36 hours between the latest training row and the earliest test row. A gap exactly equal to the minimum passes, but equal timestamps still fail time order, even with a minimum of zero. Use a gap when labels arrive late or when a feature window could carry information across the split. If you only need strict chronological order, leave the option off.
+
+The text report shows the measured gap in seconds and the requested minimum in days. In JSON, `time_order.gap_seconds` is the earliest test timestamp minus the latest training timestamp, so it is negative when the periods overlap. Equal timestamps yield zero. `time_order.min_gap_days` is `null` when you omit the option. A positive gap can fail the minimum even when no test rows overlap.
+
 ## Choose the evaluation question
 
 Shared IDs can be appropriate when predicting new observations of known people or devices. With `--require-new-ids`, a shared ID violates the new-source requirement and exits 1. Invalid files exit 2, including empty data, missing columns, blank checked values or malformed records.

@@ -1,6 +1,7 @@
 """Inspect declared identifiers and exact feature rows across two CSV files."""
 
 import csv
+import math
 import re
 from collections import Counter
 from datetime import UTC, datetime
@@ -158,7 +159,13 @@ def check_split(
     require_new_features: bool = False,
     no_examples: bool = False,
     all_features: bool = False,
+    min_gap_days: float | None = None,
 ) -> dict:
+    if min_gap_days is not None:
+        if not time_column:
+            raise ValueError("--min-gap-days needs --time-column.")
+        if not math.isfinite(min_gap_days) or min_gap_days < 0:
+            raise ValueError("--min-gap-days must be finite and nonnegative.")
     features = features or []
     if all_features:
         if features:
@@ -254,7 +261,10 @@ def check_split(
             "examples": None if no_examples else [list(row) for row in sorted(repeated)[:5]],
         }
     time_order = None
+    gap_too_short = False
     if time_column:
+        gap_seconds = (earliest_test - latest_train).total_seconds()
+        gap_too_short = min_gap_days is not None and gap_seconds / 86400 < min_gap_days
         time_order = {
             "column": time_column,
             # All four bounds, so a one-day touch can be told apart from a
@@ -264,6 +274,8 @@ def check_split(
             "earliest_test": earliest_test.isoformat(),
             "latest_test": latest_test.isoformat(),
             "overlapping": latest_train >= earliest_test,
+            "gap_seconds": gap_seconds,
+            "min_gap_days": min_gap_days,
             "affected_test_rows": time_overlap_rows,
             "affected_test_fraction": time_overlap_rows / test_rows,
         }
@@ -291,6 +303,7 @@ def check_split(
         *(["new IDs"] if require_new_ids else []),
         *(["new feature rows"] if require_new_features else []),
         *(["time order"] if time_order else []),
+        *([f"minimum time gap of {min_gap_days} days"] if min_gap_days is not None else []),
         *(["all classes in both splits"] if require_all_classes else []),
     ]
     failed = (
@@ -301,6 +314,7 @@ def check_split(
             and feature_overlap["distinct_shared_rows"] > 0
         )
         or (time_order and time_order["overlapping"])
+        or gap_too_short
         or (require_all_classes and missing_somewhere)
     )
     report = {
