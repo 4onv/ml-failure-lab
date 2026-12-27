@@ -5,6 +5,7 @@ import sys
 
 import pytest
 
+from ml_failure_lab.cli import main
 from ml_failure_lab.split_check import check_split, normalize_feature
 
 
@@ -1743,3 +1744,58 @@ def test_round_decimals_invalid_inputs_exit_2(tmp_path):
     )
     assert ok.returncode == 0, ok.stderr
     assert "rounded to 2 decimals" in ok.stdout
+
+
+@pytest.mark.parametrize("delimiter,cli_value", [("\t", "tab"), (";", ";")])
+def test_delimited_split_includes_headers_and_quoted_feature(
+    tmp_path, capsys, delimiter, cli_value
+):
+    train = tmp_path / "train.txt"
+    test = tmp_path / "test.txt"
+    feature = f"left{delimiter}right"
+    train.write_text(f'id{delimiter}feature\nA{delimiter}"{feature}"\n', encoding="utf-8")
+    test.write_text(f'feature{delimiter}id\n"{feature}"{delimiter}B\n', encoding="utf-8")
+
+    report = check_split(train, test, "id", all_features=True, delimiter=delimiter)
+    assert report["shared_ids"] == 0
+    assert report["exact_feature_overlap"]["columns"] == ["feature"]
+    assert report["exact_feature_overlap"]["examples"] == [[feature]]
+    code = main(
+        [
+            "check-split",
+            str(train),
+            str(test),
+            "--id-column",
+            "id",
+            "--all-features",
+            "--delimiter",
+            cli_value,
+            "--json",
+        ]
+    )
+    assert code == 0
+    assert json.loads(capsys.readouterr().out) == report
+
+
+@pytest.mark.parametrize("delimiter", ["", "ab", '"', "\r", "\n"])
+def test_invalid_split_delimiter_exits_two(tmp_path, capsys, delimiter):
+    train = write_csv(tmp_path / "train.csv", [("A", "1")])
+    test = write_csv(tmp_path / "test.csv", [("B", "2")])
+    with pytest.raises(ValueError, match="delimiter"):
+        check_split(train, test, "source_id", delimiter=delimiter)
+    with pytest.raises(SystemExit) as exc:
+        main(
+            [
+                "check-split",
+                str(train),
+                str(test),
+                "--id-column",
+                "source_id",
+                "--delimiter",
+                delimiter,
+            ]
+        )
+    assert exc.value.code == 2
+    error = capsys.readouterr().err
+    assert "delimiter" in error
+    assert "Traceback" not in error

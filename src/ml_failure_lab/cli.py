@@ -64,6 +64,9 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Omit shared ID, near-match ID and feature-row examples from the report",
     )
+    split_parser.add_argument(
+        "--delimiter", default=",", help="One-character field separator, or tab"
+    )
     split_parser.add_argument("--json", action="store_true")
     prediction_parser = commands.add_parser(
         "check-predictions", help="Match a predictions CSV to test rows by ID"
@@ -80,6 +83,9 @@ def main(argv: list[str] | None = None) -> int:
         "--no-examples",
         action="store_true",
         help="Omit missing, extra and repeated ID examples from the report",
+    )
+    prediction_parser.add_argument(
+        "--delimiter", default=",", help="One-character field separator, or tab"
     )
     prediction_parser.add_argument("--json", action="store_true")
     run_parser = commands.add_parser("run", help="Compare the incorrect and corrected approaches")
@@ -101,6 +107,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.prediction_column,
                 label_column=args.label_column,
                 no_examples=args.no_examples,
+                delimiter="\t" if args.delimiter == "tab" else args.delimiter,
             )
         except (OSError, UnicodeError, csv.Error, ValueError) as error:
             parser.exit(2, f"Invalid input: {error}\n")
@@ -151,6 +158,7 @@ def main(argv: list[str] | None = None) -> int:
                 require_all_classes=args.require_all_classes,
                 require_new_features=args.require_new_features,
                 no_examples=args.no_examples,
+                delimiter="\t" if args.delimiter == "tab" else args.delimiter,
                 all_features=args.all_features,
                 min_gap_days=args.min_gap_days,
             )

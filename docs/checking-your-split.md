@@ -10,6 +10,20 @@ python -m ml_failure_lab check-split train.csv test.csv --id-column source_id --
 
 The report counts shared IDs and affected test records, and lists up to five sorted shared IDs in `shared_id_examples` (printed as `Example shared IDs:` in text output when any IDs overlap). With either feature selection option, it also reports distinct shared feature rows, affected test rows, matching train/test pairs and up to five sorted distinct rows in `exact_feature_overlap.examples`. Each example contains the selected CSV values in the order listed in `exact_feature_overlap.columns`. By default, the JSON array is empty when no rows match, and text output omits the examples line. The tool does not upload data, but these values appear in local output; check them before sharing a report or log.
 
+Both `check-split` and `check-predictions` read comma-separated files by default.
+Use `--delimiter` when both input files use another field separator. For a tab-separated
+export, pass `tab`; for a semicolon, quote it in the shell.
+
+```text
+python -m ml_failure_lab check-split train.tsv test.tsv --id-column source_id --all-features --delimiter tab --json
+python -m ml_failure_lab check-predictions test.csv predictions.csv --id-column source_id --prediction-column prediction --delimiter ";" --json
+```
+
+The delimiter applies to both files, including their headers. Quoted fields may contain
+the delimiter. Use a single character other than a double quote or newline (or the
+word `tab`); invalid values exit 2. Python callers can supply `delimiter="\t"` or
+`delimiter=";"` to either check function.
+
 Use `--all-features` when every column except the declared ID, label and time belongs in the comparison.
 
 ```text

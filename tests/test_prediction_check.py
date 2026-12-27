@@ -401,3 +401,57 @@ def test_invalid_label_column_exits_two(tmp_path: Path, test_text, preds_text, l
             ]
         )
     assert exc.value.code == 2
+
+
+@pytest.mark.parametrize("delimiter,cli_value", [("\t", "tab"), (";", ";")])
+def test_delimited_predictions_match_quoted_ids(tmp_path, capsys, delimiter, cli_value):
+    key = f"one{delimiter}two"
+    test = _write_csv(tmp_path / "test.txt", f'id{delimiter}label\n"{key}"{delimiter}1\n')
+    preds = _write_csv(tmp_path / "preds.txt", f'id{delimiter}pred\n"{key}"{delimiter}0.5\n')
+    report = check_predictions(test, preds, "id", "pred", delimiter=delimiter)
+    assert report["test_rows"] == 1
+    assert report["prediction_rows"] == 1
+    assert report["coverage"] == 1.0
+    assert report["missing_predictions"]["count"] == 0
+    code = main(
+        [
+            "check-predictions",
+            str(test),
+            str(preds),
+            "--id-column",
+            "id",
+            "--prediction-column",
+            "pred",
+            "--delimiter",
+            cli_value,
+            "--json",
+        ]
+    )
+    assert code == 0
+    assert json.loads(capsys.readouterr().out) == report
+
+
+@pytest.mark.parametrize("delimiter", ["", "ab", '"', "\r", "\n"])
+def test_invalid_prediction_delimiter_exits_two(tmp_path, capsys, delimiter):
+    test = _write_csv(tmp_path / "test.csv", "id,label\nA,1\n")
+    preds = _write_csv(tmp_path / "preds.csv", "id,pred\nA,0.5\n")
+    with pytest.raises(ValueError, match="delimiter"):
+        check_predictions(test, preds, "id", "pred", delimiter=delimiter)
+    with pytest.raises(SystemExit) as exc:
+        main(
+            [
+                "check-predictions",
+                str(test),
+                str(preds),
+                "--id-column",
+                "id",
+                "--prediction-column",
+                "pred",
+                "--delimiter",
+                delimiter,
+            ]
+        )
+    assert exc.value.code == 2
+    error = capsys.readouterr().err
+    assert "delimiter" in error
+    assert "Traceback" not in error

@@ -8,6 +8,8 @@ from datetime import UTC, datetime
 from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation, localcontext
 from pathlib import Path
 
+from ml_failure_lab.csv_input import validate_delimiter
+
 
 def parse_timestamp(path: Path, line: int, value: str) -> datetime:
     """Parse an ISO 8601 date or datetime; a value without an offset is UTC."""
@@ -66,9 +68,9 @@ def checked_header(path: Path, reader: csv.DictReader) -> list[str]:
     return header
 
 
-def read_header(path: Path) -> list[str]:
+def read_header(path: Path, delimiter: str = ",") -> list[str]:
     with path.open(encoding="utf-8-sig", newline="") as stream:
-        return checked_header(path, csv.DictReader(stream, strict=True))
+        return checked_header(path, csv.DictReader(stream, delimiter=delimiter, strict=True))
 
 
 def read_rows(
@@ -80,6 +82,7 @@ def read_rows(
     round_decimals: int | None = None,
     *,
     train_cutoff: datetime | None = None,
+    delimiter: str = ",",
 ) -> tuple[
     int,
     set[str],
@@ -107,7 +110,7 @@ def read_rows(
     latest_time = None
     rows_at_or_before_cutoff = 0
     with path.open(encoding="utf-8-sig", newline="") as stream:
-        reader = csv.DictReader(stream, strict=True)
+        reader = csv.DictReader(stream, delimiter=delimiter, strict=True)
         header = checked_header(path, reader)
         missing = set(wanted) - set(header)
         if missing:
@@ -169,7 +172,9 @@ def check_split(
     no_examples: bool = False,
     all_features: bool = False,
     min_gap_days: float | None = None,
+    delimiter: str = ",",
 ) -> dict:
+    delimiter = validate_delimiter(delimiter)
     if min_gap_days is not None:
         if not time_column:
             raise ValueError("--min-gap-days needs --time-column.")
@@ -186,8 +191,8 @@ def check_split(
     if all_features:
         if features:
             raise ValueError("Choose either --features or --all-features.")
-        header = read_header(train_path)
-        if set(header) != set(read_header(test_path)):
+        header = read_header(train_path, delimiter)
+        if set(header) != set(read_header(test_path, delimiter)):
             raise ValueError("--all-features needs the same columns in both CSV files.")
         excluded = {id_column, label_column, time_column}
         features = [name for name in header if name not in excluded]
@@ -217,7 +222,13 @@ def check_split(
         train_feature_labels,
         _,
     ) = read_rows(
-        train_path, columns, time_column, label_column, normalize_features, round_decimals
+        train_path,
+        columns,
+        time_column,
+        label_column,
+        normalize_features,
+        round_decimals,
+        delimiter=delimiter,
     )
     (
         test_rows,
@@ -237,6 +248,7 @@ def check_split(
         normalize_features,
         round_decimals,
         train_cutoff=latest_train,
+        delimiter=delimiter,
     )
     shared = train_ids & test_ids
     train_by_norm: dict[str, list[str]] = {}
