@@ -54,6 +54,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Match feature rows by normalized text and equivalent finite numeric values",
     )
     split_parser.add_argument(
+        "--round-decimals",
+        type=int,
+        default=None,
+        help="Round numeric feature values half-even to N decimals (needs --normalize-features)",
+    )
+    split_parser.add_argument(
         "--no-examples",
         action="store_true",
         help="Omit shared ID, near-match ID and feature-row examples from the report",
@@ -141,6 +147,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.time_column,
                 label_column=args.label_column,
                 normalize_features=args.normalize_features,
+                round_decimals=args.round_decimals,
                 require_all_classes=args.require_all_classes,
                 require_new_features=args.require_new_features,
                 no_examples=args.no_examples,
@@ -169,11 +176,15 @@ def main(argv: list[str] | None = None) -> int:
             )
             overlap = result["exact_feature_overlap"]
             if overlap is not None:
-                feature_label = (
-                    "Exact shared feature rows (normalized)"
-                    if args.normalize_features
-                    else "Exact shared feature rows"
-                )
+                if args.round_decimals is not None:
+                    feature_label = (
+                        "Exact shared feature rows "
+                        f"(normalized, rounded to {args.round_decimals} decimals)"
+                    )
+                elif args.normalize_features:
+                    feature_label = "Exact shared feature rows (normalized)"
+                else:
+                    feature_label = "Exact shared feature rows"
                 print(f"{feature_label}: {overlap['distinct_shared_rows']}")
                 if overlap["conflicting_label_rows"] is not None:
                     print(

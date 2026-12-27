@@ -5,7 +5,7 @@ import math
 import re
 from collections import Counter
 from datetime import UTC, datetime
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation, localcontext
 from pathlib import Path
 
 
@@ -25,7 +25,7 @@ def parse_timestamp(path: Path, line: int, value: str) -> datetime:
         raise ValueError(f"{path.name}: unreadable timestamp {text!r} at line {line}.") from None
 
 
-def normalize_feature(value: str) -> str:
+def normalize_feature(value: str, round_decimals: int | None = None) -> str:
     """Normalize whitespace, case and equivalent finite decimal feature values."""
     text = " ".join(value.split()).casefold()
     # Decimal accepts misplaced underscores that float previously rejected.
@@ -37,6 +37,11 @@ def normalize_feature(value: str) -> str:
         return text
     if not number.is_finite():
         return text
+    if round_decimals is not None and number.as_tuple().exponent < -round_decimals:
+        quantum = Decimal(1).scaleb(-round_decimals)
+        with localcontext() as context:
+            context.prec = max(50, len(number.as_tuple().digits) + round_decimals + 10)
+            number = number.quantize(quantum, rounding=ROUND_HALF_EVEN)
     if number.is_zero():
         return "0"
     # Strip insignificant zeros without rounding under the decimal context.
@@ -72,6 +77,7 @@ def read_rows(
     time_column: str | None = None,
     label_column: str | None = None,
     normalize_features: bool = False,
+    round_decimals: int | None = None,
     *,
     train_cutoff: datetime | None = None,
 ) -> tuple[
@@ -117,7 +123,9 @@ def read_rows(
             identifier_counts[row[columns[0]]] += 1
             if len(columns) > 1:
                 feature_row = tuple(
-                    normalize_feature(row[column]) if normalize_features else row[column]
+                    normalize_feature(row[column], round_decimals)
+                    if normalize_features
+                    else row[column]
                     for column in columns[1:]
                 )
                 feature_counts[feature_row] += 1
@@ -155,6 +163,7 @@ def check_split(
     time_column: str | None = None,
     label_column: str | None = None,
     normalize_features: bool = False,
+    round_decimals: int | None = None,
     require_all_classes: bool = False,
     require_new_features: bool = False,
     no_examples: bool = False,
@@ -166,6 +175,13 @@ def check_split(
             raise ValueError("--min-gap-days needs --time-column.")
         if not math.isfinite(min_gap_days) or min_gap_days < 0:
             raise ValueError("--min-gap-days must be finite and nonnegative.")
+    if round_decimals is not None:
+        if round_decimals < 0:
+            raise ValueError("round_decimals must be a non-negative integer.")
+        if not normalize_features:
+            raise ValueError("--round-decimals needs --normalize-features.")
+        if not features and not all_features:
+            raise ValueError("--round-decimals needs --features or --all-features.")
     features = features or []
     if all_features:
         if features:
@@ -200,7 +216,9 @@ def check_split(
         earliest_train,
         train_feature_labels,
         _,
-    ) = read_rows(train_path, columns, time_column, label_column, normalize_features)
+    ) = read_rows(
+        train_path, columns, time_column, label_column, normalize_features, round_decimals
+    )
     (
         test_rows,
         test_ids,
@@ -212,7 +230,13 @@ def check_split(
         test_feature_labels,
         time_overlap_rows,
     ) = read_rows(
-        test_path, columns, time_column, label_column, normalize_features, train_cutoff=latest_train
+        test_path,
+        columns,
+        time_column,
+        label_column,
+        normalize_features,
+        round_decimals,
+        train_cutoff=latest_train,
     )
     shared = train_ids & test_ids
     train_by_norm: dict[str, list[str]] = {}
@@ -244,6 +268,7 @@ def check_split(
         matching_feature_rows = sum(test_counts[row] for row in repeated)
         feature_overlap = {
             "columns": list(features),
+            "round_decimals": round_decimals,
             "distinct_shared_rows": len(repeated),
             "conflicting_label_rows": (
                 sum(
