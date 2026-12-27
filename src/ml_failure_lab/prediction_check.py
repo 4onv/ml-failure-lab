@@ -5,8 +5,8 @@ from collections import Counter
 from pathlib import Path
 
 
-def _read_ids(path: Path, columns: list[str]) -> list[str]:
-    """Read a CSV and return the ID column values."""
+def _read_rows(path: Path, columns: list[str]) -> list[list[str]]:
+    """Read a CSV and return the checked column values of each row."""
     with path.open(encoding="utf-8-sig", newline="") as stream:
         reader = csv.DictReader(stream, strict=True)
         header = reader.fieldnames
@@ -15,7 +15,7 @@ def _read_ids(path: Path, columns: list[str]) -> list[str]:
         missing = set(columns) - set(header)
         if missing:
             raise ValueError(f"{path.name}: missing columns: {', '.join(sorted(missing))}.")
-        ids: list[str] = []
+        rows: list[list[str]] = []
         for row in reader:
             line = reader.line_num
             if None in row or any(value is None for value in row.values()):
@@ -23,10 +23,10 @@ def _read_ids(path: Path, columns: list[str]) -> list[str]:
             for column in columns:
                 if not row[column].strip():
                     raise ValueError(f"{path.name}: blank checked value at line {line}.")
-            ids.append(row[columns[0]])
-        if not ids:
+            rows.append([row[column] for column in columns])
+        if not rows:
             raise ValueError(f"{path.name}: evaluation needs nonempty file.")
-    return ids
+    return rows
 
 
 def check_predictions(
@@ -35,14 +35,20 @@ def check_predictions(
     id_column: str,
     prediction_column: str,
     *,
+    label_column: str | None = None,
     no_examples: bool = False,
 ) -> dict:
-    test_ids = _read_ids(test_path, [id_column])
+    if label_column in (id_column, prediction_column):
+        raise ValueError("label column must differ from the ID and prediction columns.")
+    label_columns = [] if label_column is None else [label_column]
+    test_rows = _read_rows(test_path, [id_column, *label_columns])
+    test_ids = [row[0] for row in test_rows]
     test_id_set = set(test_ids)
     if len(test_ids) != len(test_id_set):
         raise ValueError(f"{test_path.name}: repeated ID in test file.")
 
-    prediction_ids = _read_ids(predictions_path, [id_column, prediction_column])
+    prediction_rows = _read_rows(predictions_path, [id_column, prediction_column, *label_columns])
+    prediction_ids = [row[0] for row in prediction_rows]
     prediction_counts = Counter(prediction_ids)
 
     missing = sorted(test_id_set - set(prediction_counts))
@@ -51,6 +57,21 @@ def check_predictions(
 
     covered = sum(1 for tid in test_id_set if prediction_counts.get(tid, 0) >= 1)
     coverage = covered / len(test_ids)
+
+    label_mismatches = None
+    if label_column is not None:
+        test_labels = {row[0]: row[1] for row in test_rows}
+        mismatched = sorted(
+            {
+                row[0]
+                for row in prediction_rows
+                if row[0] in test_labels and row[2] != test_labels[row[0]]
+            }
+        )
+        label_mismatches = {
+            "count": len(mismatched),
+            "examples": None if no_examples else mismatched[:5],
+        }
 
     return {
         "test_rows": len(test_ids),
@@ -68,4 +89,5 @@ def check_predictions(
             "count": len(repeated),
             "examples": None if no_examples else repeated[:5],
         },
+        "label_mismatches": label_mismatches,
     }

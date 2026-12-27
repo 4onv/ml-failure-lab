@@ -295,3 +295,109 @@ def test_no_examples_text_omits_examples_lines_and_ids(tmp_path: Path, capsys) -
     assert "Examples:" not in output
     for sensitive_id in ("PAT-1", "PAT-2", "PAT-3", "EXT-9"):
         assert sensitive_id not in output
+
+
+def _run_with_labels(tmp_path: Path, test_text: str, preds_text: str, *extra: str) -> int:
+    test_csv = _write_csv(tmp_path / "test.csv", test_text)
+    preds_csv = _write_csv(tmp_path / "preds.csv", preds_text)
+    return main(
+        [
+            "check-predictions",
+            str(test_csv),
+            str(preds_csv),
+            "--id-column",
+            "id",
+            "--prediction-column",
+            "pred",
+            "--label-column",
+            "label",
+            "--json",
+            *extra,
+        ]
+    )
+
+
+def test_matching_labels_in_different_row_order_exit_zero(tmp_path: Path, capsys) -> None:
+    code = _run_with_labels(tmp_path, "id,label\nA,1\nB,0\n", "id,pred,label\nB,1,0\nA,0,1\n")
+    assert code == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["label_mismatches"] == {"count": 0, "examples": []}
+
+
+def test_swapped_labels_exit_one_with_sorted_examples(tmp_path: Path, capsys) -> None:
+    code = _run_with_labels(
+        tmp_path, "id,label\nA,1\nB,0\nC,1\n", "id,pred,label\nC,1,0\nA,0,0\nB,0,1\n"
+    )
+    assert code == 1
+    report = json.loads(capsys.readouterr().out)
+    assert report["label_mismatches"] == {"count": 3, "examples": ["A", "B", "C"]}
+
+
+def test_repeated_id_with_one_wrong_label_counts_once(tmp_path: Path, capsys) -> None:
+    code = _run_with_labels(tmp_path, "id,label\nA,1\n", "id,pred,label\nA,1,1\nA,1,0\nA,1,0\n")
+    assert code == 1
+    report = json.loads(capsys.readouterr().out)
+    assert report["label_mismatches"] == {"count": 1, "examples": ["A"]}
+
+
+def test_label_mismatch_no_examples_and_text_output(tmp_path: Path, capsys) -> None:
+    code = _run_with_labels(tmp_path, "id,label\nA,1\n", "id,pred,label\nA,1,0\n", "--no-examples")
+    assert code == 1
+    report = json.loads(capsys.readouterr().out)
+    assert report["label_mismatches"] == {"count": 1, "examples": None}
+    assert (
+        check_predictions(tmp_path / "test.csv", tmp_path / "preds.csv", "id", "pred")[
+            "label_mismatches"
+        ]
+        is None
+    )
+
+
+def test_label_column_text_output(tmp_path: Path, capsys) -> None:
+    test_csv = _write_csv(tmp_path / "test.csv", "id,label\nA,1\n")
+    preds_csv = _write_csv(tmp_path / "preds.csv", "id,pred,label\nA,1,0\n")
+    code = main(
+        [
+            "check-predictions",
+            str(test_csv),
+            str(preds_csv),
+            "--id-column",
+            "id",
+            "--prediction-column",
+            "pred",
+            "--label-column",
+            "label",
+        ]
+    )
+    assert code == 1
+    assert "Label mismatches: 1\n  Examples: A" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("test_text", "preds_text", "label"),
+    [
+        ("id,label\nA,1\n", "id,pred\nA,1\n", "label"),
+        ("id,label\nA,\n", "id,pred,label\nA,1,1\n", "label"),
+        ("id,label\nA,1\n", "id,pred,label\nA,1, \n", "label"),
+        ("id,label\nA,1\n", "id,pred,label\nA,1,1\n", "pred"),
+        ("id,label\nA,1\n", "id,pred,label\nA,1,1\n", "id"),
+    ],
+)
+def test_invalid_label_column_exits_two(tmp_path: Path, test_text, preds_text, label) -> None:
+    test_csv = _write_csv(tmp_path / "test.csv", test_text)
+    preds_csv = _write_csv(tmp_path / "preds.csv", preds_text)
+    with pytest.raises(SystemExit) as exc:
+        main(
+            [
+                "check-predictions",
+                str(test_csv),
+                str(preds_csv),
+                "--id-column",
+                "id",
+                "--prediction-column",
+                "pred",
+                "--label-column",
+                label,
+            ]
+        )
+    assert exc.value.code == 2
