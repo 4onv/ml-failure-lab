@@ -46,6 +46,7 @@ def test_shared_ids_are_informational_unless_new_ids_are_required(tmp_path):
     assert report["affected_test_fraction"] == 1.0
     assert report["exact_feature_overlap"] == {
         "columns": ["feature"],
+        "round_decimals": None,
         "distinct_shared_rows": 1,
         "affected_test_rows": 2,
         "affected_test_fraction": 1.0,
@@ -318,6 +319,7 @@ def test_two_feature_columns_are_compared_as_complete_rows(tmp_path):
     assert report["affected_test_fraction"] == 0.0
     assert report["exact_feature_overlap"] == {
         "columns": ["color", "size"],
+        "round_decimals": None,
         "distinct_shared_rows": 0,
         "affected_test_rows": 0,
         "affected_test_fraction": 0.0,
@@ -353,6 +355,7 @@ def test_repeated_complete_feature_rows_are_counted(tmp_path):
     assert report["shared_ids"] == 0
     assert report["exact_feature_overlap"] == {
         "columns": ["color", "size"],
+        "round_decimals": None,
         "distinct_shared_rows": 1,
         "affected_test_rows": 2,
         "affected_test_fraction": 2 / 3,
@@ -381,6 +384,7 @@ def test_streamed_counts_preserve_repeated_ids_and_feature_rows_on_both_sides(tm
     assert report["affected_test_fraction"] == pytest.approx(1 / 3)
     assert report["exact_feature_overlap"] == {
         "columns": ["feature"],
+        "round_decimals": None,
         "distinct_shared_rows": 2,
         "affected_test_rows": 3,
         "affected_test_fraction": 1.0,
@@ -928,6 +932,7 @@ def test_normalize_features_matches_rows_that_differ_only_by_case_and_spacing(tm
     assert exact["exact_feature_overlap"]["distinct_shared_rows"] == 0
     assert normalized["exact_feature_overlap"] == {
         "columns": ["name", "city"],
+        "round_decimals": None,
         "distinct_shared_rows": 1,
         "affected_test_rows": 1,
         "affected_test_fraction": 1.0,
@@ -1627,3 +1632,82 @@ def test_cli_all_features_invalid_input(tmp_path, train_header, test_header, fla
     )
     assert result.returncode == 2
     assert error in result.stderr
+
+
+def test_round_decimals_matches_only_after_rounding(tmp_path):
+    train = write_csv(tmp_path / "train.csv", [("train-1", "0.5")])
+    test = write_csv(tmp_path / "test.csv", [("test-1", "0.50001")])
+    plain = check_split(
+        train, test, "source_id", ["feature"], normalize_features=True
+    )
+    rounded = check_split(
+        train,
+        test,
+        "source_id",
+        ["feature"],
+        normalize_features=True,
+        round_decimals=2,
+    )
+    assert plain["exact_feature_overlap"]["distinct_shared_rows"] == 0
+    assert plain["exact_feature_overlap"]["round_decimals"] is None
+    assert rounded["exact_feature_overlap"]["distinct_shared_rows"] == 1
+    assert rounded["exact_feature_overlap"]["round_decimals"] == 2
+
+
+def test_round_decimals_close_pair_rounds_apart_half_even():
+    assert normalize_feature("0.505", 2) == "0.5"
+    assert normalize_feature("0.515", 2) == "0.52"
+
+
+def test_round_decimals_negative_near_zero_and_large_exponent():
+    assert normalize_feature("-0.001", 2) == "0"
+    assert normalize_feature("1e10000", 2) == normalize_feature("1e10000")
+    assert normalize_feature("nan", 2) == "nan"
+    assert normalize_feature("inf", 2) == "inf"
+    assert normalize_feature("Hello", 2) == "hello"
+
+
+def test_round_decimals_invalid_inputs_exit_2(tmp_path):
+    train = write_csv(tmp_path / "train.csv", [("train-1", "0.5")])
+    test = write_csv(tmp_path / "test.csv", [("test-1", "0.5")])
+    base = [
+        sys.executable,
+        "-m",
+        "ml_failure_lab",
+        "check-split",
+        str(train),
+        str(test),
+        "--id-column",
+        "source_id",
+    ]
+    cases = [
+        [
+            *base,
+            "--features",
+            "feature",
+            "--normalize-features",
+            "--round-decimals",
+            "-1",
+        ],
+        [*base, "--features", "feature", "--round-decimals", "2"],
+        [*base, "--normalize-features", "--round-decimals", "2"],
+    ]
+    for args in cases:
+        result = subprocess.run(args, text=True, capture_output=True, check=False)
+        assert result.returncode == 2, result.stdout + result.stderr
+    ok = subprocess.run(
+        [
+            *base,
+            "--features",
+            "feature",
+            "--normalize-features",
+            "--round-decimals",
+            "2",
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert ok.returncode == 0, ok.stderr
+    assert "rounded to 2 decimals" in ok.stdout
+
