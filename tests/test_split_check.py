@@ -294,6 +294,39 @@ def test_cli_invalid_csv_exits_two_without_traceback(tmp_path):
     assert "Traceback" not in result.stderr
 
 
+@pytest.mark.parametrize("invalid_side", ["train", "test"])
+@pytest.mark.parametrize(
+    "invalid_contents", [None, b"source_id,feature\nA,\xff\n"], ids=["missing", "invalid-utf8"]
+)
+def test_cli_unreadable_split_input_exits_two(tmp_path, invalid_side, invalid_contents):
+    valid = write_csv(tmp_path / "valid.csv", [("B", "1")])
+    invalid = tmp_path / "invalid.csv"
+    if invalid_contents is not None:
+        invalid.write_bytes(invalid_contents)
+    train, test = (invalid, valid) if invalid_side == "train" else (valid, invalid)
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "ml_failure_lab",
+            "check-split",
+            str(train),
+            str(test),
+            "--id-column",
+            "source_id",
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert result.returncode == 2
+    assert result.stderr.startswith("Invalid split input:")
+    assert "Traceback" not in result.stderr
+    assert result.stdout == ""
+
+
 def test_two_feature_columns_are_compared_as_complete_rows(tmp_path):
     header = ("source_id", "color", "size")
     train = write_csv(
