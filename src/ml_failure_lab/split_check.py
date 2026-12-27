@@ -37,7 +37,7 @@ def normalize_feature(value: str, round_decimals: int | None = None) -> str:
         return text
     if not number.is_finite():
         return text
-    if round_decimals is not None and abs(number.adjusted()) <= 1000:
+    if round_decimals is not None and number.as_tuple().exponent < -round_decimals:
         quantum = Decimal(1).scaleb(-round_decimals)
         with localcontext() as context:
             context.prec = max(50, len(number.as_tuple().digits) + round_decimals + 10)
@@ -123,7 +123,9 @@ def read_rows(
             identifier_counts[row[columns[0]]] += 1
             if len(columns) > 1:
                 feature_row = tuple(
-                    normalize_feature(row[column], round_decimals) if normalize_features else row[column]
+                    normalize_feature(row[column], round_decimals)
+                    if normalize_features
+                    else row[column]
                     for column in columns[1:]
                 )
                 feature_counts[feature_row] += 1
@@ -214,7 +216,9 @@ def check_split(
         earliest_train,
         train_feature_labels,
         _,
-    ) = read_rows(train_path, columns, time_column, label_column, normalize_features, round_decimals)
+    ) = read_rows(
+        train_path, columns, time_column, label_column, normalize_features, round_decimals
+    )
     (
         test_rows,
         test_ids,
@@ -226,7 +230,13 @@ def check_split(
         test_feature_labels,
         time_overlap_rows,
     ) = read_rows(
-        test_path, columns, time_column, label_column, normalize_features, round_decimals, train_cutoff=latest_train
+        test_path,
+        columns,
+        time_column,
+        label_column,
+        normalize_features,
+        round_decimals,
+        train_cutoff=latest_train,
     )
     shared = train_ids & test_ids
     train_by_norm: dict[str, list[str]] = {}

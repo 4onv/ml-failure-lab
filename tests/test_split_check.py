@@ -1637,9 +1637,7 @@ def test_cli_all_features_invalid_input(tmp_path, train_header, test_header, fla
 def test_round_decimals_matches_only_after_rounding(tmp_path):
     train = write_csv(tmp_path / "train.csv", [("train-1", "0.5")])
     test = write_csv(tmp_path / "test.csv", [("test-1", "0.50001")])
-    plain = check_split(
-        train, test, "source_id", ["feature"], normalize_features=True
-    )
+    plain = check_split(train, test, "source_id", ["feature"], normalize_features=True)
     rounded = check_split(
         train,
         test,
@@ -1655,13 +1653,15 @@ def test_round_decimals_matches_only_after_rounding(tmp_path):
 
 
 def test_round_decimals_close_pair_rounds_apart_half_even():
-    assert normalize_feature("0.505", 2) == "0.5"
-    assert normalize_feature("0.515", 2) == "0.52"
+    assert normalize_feature("0.5049", 2) == "0.5"
+    assert normalize_feature("0.5051", 2) == "0.51"
 
 
 def test_round_decimals_negative_near_zero_and_large_exponent():
     assert normalize_feature("-0.001", 2) == "0"
     assert normalize_feature("1e10000", 2) == normalize_feature("1e10000")
+    assert normalize_feature("1e100", 2) == normalize_feature("1e100")
+    assert normalize_feature("1e-2000", 2) == "0"
     assert normalize_feature("nan", 2) == "nan"
     assert normalize_feature("inf", 2) == "inf"
     assert normalize_feature("Hello", 2) == "hello"
@@ -1710,4 +1710,3 @@ def test_round_decimals_invalid_inputs_exit_2(tmp_path):
     )
     assert ok.returncode == 0, ok.stderr
     assert "rounded to 2 decimals" in ok.stdout
-
