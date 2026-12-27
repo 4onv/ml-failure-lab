@@ -4,11 +4,13 @@ import csv
 from collections import Counter
 from pathlib import Path
 
+from ml_failure_lab.csv_input import validate_delimiter
 
-def _read_rows(path: Path, columns: list[str]) -> list[list[str]]:
+
+def _read_rows(path: Path, columns: list[str], delimiter: str = ",") -> list[list[str]]:
     """Read a CSV and return the checked column values of each row."""
     with path.open(encoding="utf-8-sig", newline="") as stream:
-        reader = csv.DictReader(stream, strict=True)
+        reader = csv.DictReader(stream, delimiter=delimiter, strict=True)
         header = reader.fieldnames
         if not header or len(header) != len(set(header)):
             raise ValueError(f"{path.name}: CSV needs a nonempty, unique header.")
@@ -37,17 +39,21 @@ def check_predictions(
     *,
     label_column: str | None = None,
     no_examples: bool = False,
+    delimiter: str = ",",
 ) -> dict:
+    delimiter = validate_delimiter(delimiter)
     if label_column in (id_column, prediction_column):
         raise ValueError("label column must differ from the ID and prediction columns.")
     label_columns = [] if label_column is None else [label_column]
-    test_rows = _read_rows(test_path, [id_column, *label_columns])
+    test_rows = _read_rows(test_path, [id_column, *label_columns], delimiter)
     test_ids = [row[0] for row in test_rows]
     test_id_set = set(test_ids)
     if len(test_ids) != len(test_id_set):
         raise ValueError(f"{test_path.name}: repeated ID in test file.")
 
-    prediction_rows = _read_rows(predictions_path, [id_column, prediction_column, *label_columns])
+    prediction_rows = _read_rows(
+        predictions_path, [id_column, prediction_column, *label_columns], delimiter
+    )
     prediction_ids = [row[0] for row in prediction_rows]
     prediction_counts = Counter(prediction_ids)
 
