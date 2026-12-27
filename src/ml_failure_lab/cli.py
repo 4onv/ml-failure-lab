@@ -62,6 +62,10 @@ def main(argv: list[str] | None = None) -> int:
     prediction_parser.add_argument("--id-column", required=True)
     prediction_parser.add_argument("--prediction-column", required=True)
     prediction_parser.add_argument(
+        "--label-column",
+        help="Column holding the true label in both files; report rows whose labels differ",
+    )
+    prediction_parser.add_argument(
         "--no-examples",
         action="store_true",
         help="Omit missing, extra and repeated ID examples from the report",
@@ -84,6 +88,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.predictions,
                 args.id_column,
                 args.prediction_column,
+                label_column=args.label_column,
                 no_examples=args.no_examples,
             )
         except (OSError, UnicodeError, csv.Error, ValueError) as error:
@@ -106,8 +111,15 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Repeated predictions: {repeated['count']}")
             if repeated["examples"]:
                 print(f"  Examples: {', '.join(repeated['examples'])}")
+            mismatches = result["label_mismatches"]
+            if mismatches is not None:
+                print(f"Label mismatches: {mismatches['count']}")
+                if mismatches["examples"]:
+                    print(f"  Examples: {', '.join(mismatches['examples'])}")
+        mismatch_count = (result["label_mismatches"] or {"count": 0})["count"]
         if (
-            result["missing_predictions"]["count"] == 0
+            mismatch_count == 0
+            and result["missing_predictions"]["count"] == 0
             and result["extra_predictions"]["count"] == 0
             and result["repeated_predictions"]["count"] == 0
         ):

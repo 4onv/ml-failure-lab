@@ -201,3 +201,5 @@ Row order does not matter. The command exits 0 when every test ID has exactly on
 
 Add `--no-examples` to keep IDs out of CI logs or shared reports. In `--json` output, `examples` is `null` for `missing_predictions`, `extra_predictions` and `repeated_predictions`, even when the count is zero. Text output prints only the counts and omits all `Examples:` lines. Counts, coverage and exit codes are unchanged. The Python API supports `check_predictions(..., no_examples=True)`.
 
+Add `--label-column NAME` when both files carry a copy of the true label. The column must exist in both files and differ from the ID and prediction columns. An ID counts once in `label_mismatches` if any of its prediction rows has a label that differs from its test row, compared as exact strings; missing and extra IDs are not counted there. Text output adds `Label mismatches:` with examples, JSON adds `label_mismatches` with `count` and up to five sorted `examples` (`null` without the option, and `null` examples with `--no-examples`). Any mismatch makes the command exit 1, and a blank or missing label exits 2. The Python API supports `check_predictions(..., label_column="label")`.
+
