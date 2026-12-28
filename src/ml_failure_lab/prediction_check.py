@@ -24,7 +24,9 @@ def _read_rows(path: Path, columns: list[str], delimiter: str = ",") -> list[lis
                 raise ValueError(f"{path.name}: malformed CSV record at line {line}.")
             for column in columns:
                 if not row[column].strip():
-                    raise ValueError(f"{path.name}: blank checked value at line {line}.")
+                    raise ValueError(
+                        f'{path.name}: blank checked value at line {line} in column "{column}".'
+                    )
             rows.append([row[column] for column in columns])
         if not rows:
             raise ValueError(f"{path.name}: evaluation needs nonempty file.")

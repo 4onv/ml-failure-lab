@@ -119,8 +119,11 @@ def read_rows(
             line = reader.line_num
             if None in row or any(value is None for value in row.values()):
                 raise ValueError(f"{path.name}: malformed CSV record at line {line}.")
-            if any(not row[column].strip() for column in wanted):
-                raise ValueError(f"{path.name}: blank checked value at line {line}.")
+            for column in wanted:
+                if not row[column].strip():
+                    raise ValueError(
+                        f'{path.name}: blank checked value at line {line} in column "{column}".'
+                    )
             row_count += 1
             identifiers.add(row[columns[0]])
             identifier_counts[row[columns[0]]] += 1
