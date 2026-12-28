@@ -1,5 +1,6 @@
 import csv
 import json
+import os
 import subprocess
 import sys
 
@@ -1816,3 +1817,60 @@ def test_invalid_split_delimiter_exits_two(tmp_path, capsys, delimiter):
     error = capsys.readouterr().err
     assert "delimiter" in error
     assert "Traceback" not in error
+
+
+def test_check_split_unicode_report_survives_cp1252_stdout(tmp_path):
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONUTF8"}
+    env["PYTHONIOENCODING"] = "cp1252"
+    label_header = ("source_id", "feature", "label")
+    label_train = write_csv(tmp_path / "train_label.csv", [("A", "1", "ok")], label_header)
+    label_test = write_csv(tmp_path / "test_label.csv", [("B", "2", "\u732b")], label_header)
+    label_run = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "ml_failure_lab",
+            "check-split",
+            str(label_train),
+            str(label_test),
+            "--id-column",
+            "source_id",
+            "--label-column",
+            "label",
+            "--require-new-ids",
+        ],
+        env=env,
+        capture_output=True,
+        check=False,
+    )
+    label_out = label_run.stdout.decode("cp1252")
+    label_err = label_run.stderr.decode("cp1252", errors="replace")
+    assert label_run.returncode == 0, label_err
+    assert "Traceback" not in label_err
+    assert "Classes missing from training:" in label_out
+    assert "\\u732b" in label_out
+
+    id_train = write_csv(tmp_path / "train_id.csv", [("\u732b", "1")])
+    id_test = write_csv(tmp_path / "test_id.csv", [("\u732b", "1")])
+    id_run = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "ml_failure_lab",
+            "check-split",
+            str(id_train),
+            str(id_test),
+            "--id-column",
+            "source_id",
+            "--require-new-ids",
+        ],
+        env=env,
+        capture_output=True,
+        check=False,
+    )
+    id_out = id_run.stdout.decode("cp1252")
+    id_err = id_run.stderr.decode("cp1252", errors="replace")
+    assert id_run.returncode == 1, id_err
+    assert "Traceback" not in id_err
+    assert "Example shared IDs: \\u732b" in id_out
+    assert "Disjoint IDs do not rule out other leakage" in id_out
