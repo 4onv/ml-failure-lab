@@ -1,6 +1,7 @@
 import argparse
 import csv
 import json
+import sys
 from pathlib import Path
 
 from ml_failure_lab.prediction_check import check_predictions
@@ -9,6 +10,9 @@ from ml_failure_lab.split_check import check_split
 
 
 def main(argv: list[str] | None = None) -> int:
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if reconfigure is not None:
+        reconfigure(errors="backslashreplace")
     parser = argparse.ArgumentParser(description="Run and inspect small ML evaluation failures.")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("list", help="List runnable cases")
