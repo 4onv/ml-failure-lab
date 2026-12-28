@@ -98,7 +98,7 @@ def test_valid_multiline_fields_are_supported(tmp_path):
         ("source_id,feature\nA\n", "malformed"),
         ("source_id,feature\nA,1,extra\n", "malformed"),
         ('source_id,feature\n"A\nB",1\nC,2,extra\n', "malformed CSV record at line 4"),
-        ('source_id,feature\n"A\nB",1\nC, \n', "blank checked value at line 4"),
+        ('source_id,feature\n"A\nB",1\nC, \n', 'blank checked value at line 4 in column "feature"'),
     ],
 )
 def test_invalid_input_is_not_reported_as_clean(tmp_path, contents, match):
@@ -107,6 +107,23 @@ def test_invalid_input_is_not_reported_as_clean(tmp_path, contents, match):
     test = write_csv(tmp_path / "test.csv", [("B", "1")])
     with pytest.raises(ValueError, match=match):
         check_split(train, test, "source_id", ["feature"])
+
+
+@pytest.mark.parametrize("column", ["source_id", "feature", "observed_at", "label"])
+def test_first_blank_checked_column_is_named(tmp_path, column):
+    header = ("source_id", "feature", "observed_at", "label")
+    valid_row = ("A", "1", "2026-05-01T00:00:00Z", "positive")
+    first_blank = header.index(column)
+    invalid_row = valid_row[:first_blank] + (" ",) * (len(header) - first_blank)
+    train = write_csv(tmp_path / "train.csv", [invalid_row], header)
+    test = write_csv(tmp_path / "test.csv", [valid_row], header)
+
+    with pytest.raises(ValueError) as error:
+        check_split(
+            train, test, "source_id", ["feature"], time_column="observed_at", label_column="label"
+        )
+
+    assert str(error.value) == f'train.csv: blank checked value at line 2 in column "{column}".'
 
 
 @pytest.mark.parametrize("features", [None, ["feature"]])

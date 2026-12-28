@@ -132,7 +132,7 @@ def test_missing_prediction_column_exits_two(tmp_path: Path) -> None:
     assert exc.value.code == 2
 
 
-def test_blank_checked_value_exits_two(tmp_path: Path) -> None:
+def test_blank_checked_value_exits_two(tmp_path: Path, capsys) -> None:
     test_csv = _write_csv(tmp_path / "test.csv", "id,label\nA,0\n")
     preds_csv = _write_csv(tmp_path / "preds.csv", "id,pred\nA, \n")
 
@@ -149,6 +149,9 @@ def test_blank_checked_value_exits_two(tmp_path: Path) -> None:
             ]
         )
     assert exc.value.code == 2
+    captured = capsys.readouterr()
+    assert 'preds.csv: blank checked value at line 2 in column "pred".' in captured.err
+    assert captured.out == ""
 
 
 def test_malformed_csv_exits_two(tmp_path: Path) -> None:
