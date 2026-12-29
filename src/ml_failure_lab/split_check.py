@@ -6,6 +6,7 @@ import re
 from collections import Counter
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation, localcontext
+from itertools import chain
 from pathlib import Path
 
 from ml_failure_lab.csv_input import validate_delimiter
@@ -158,6 +159,29 @@ def read_rows(
         feature_labels,
         rows_at_or_before_cutoff,
     )
+
+
+def _label_copy_columns(
+    features: list[str],
+    train: dict[tuple[str, ...], set[str]],
+    test: dict[tuple[str, ...], set[str]],
+) -> list[str]:
+    """Find one-to-one recodings across both splits using the existing feature keys."""
+    copies = []
+    for index, column in enumerate(features):
+        by_label: dict[str, str] = {}
+        for row, labels in chain(train.items(), test.items()):
+            if len(labels) > 1:
+                # Even the entire feature row has conflicting labels.
+                return []
+            label = next(iter(labels))
+            if by_label.setdefault(label, row[index]) != row[index]:
+                break
+        else:
+            # Each label has one value. Distinct labels must also have distinct values.
+            if len(set(by_label.values())) == len(by_label):
+                copies.append(column)
+    return copies
 
 
 def check_split(
@@ -320,9 +344,16 @@ def check_split(
             "affected_test_fraction": time_overlap_rows / test_rows,
         }
     label_distribution = None
+    label_copy_columns = None
     if label_column is not None:
         train_classes = set(train_labels)
         test_classes = set(test_labels)
+        if features:
+            label_copy_columns = []
+            if 2 <= len(train_classes | test_classes) < train_rows + test_rows:
+                label_copy_columns = _label_copy_columns(
+                    features, train_feature_labels, test_feature_labels
+                )
         missing_somewhere = sorted(train_classes ^ test_classes)
         label_distribution = {
             "column": label_column,
@@ -370,6 +401,7 @@ def check_split(
         "exact_feature_overlap": feature_overlap,
         "time_order": time_order,
         "label_distribution": label_distribution,
+        "label_copy_columns": label_copy_columns,
         "requirement": " and ".join(requirements) or "inspect only",
         "status": ("FAIL" if failed else "PASS") if requirements else "INFO",
         "limitation": (
