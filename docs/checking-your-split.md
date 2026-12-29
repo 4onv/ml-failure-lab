@@ -199,24 +199,42 @@ With `--all-features`, the checker first reads both headers. It streams the data
 
 ## Check predictions
 
-Use `check-predictions` to verify that a predictions CSV covers every ID in the test CSV exactly once, with no extra IDs:
+Use `check-predictions` to verify that a predictions CSV covers every ID in the test CSV exactly once, with no extra IDs. Run these commands from the repository root against the supplied synthetic files.
+
+The passing example covers both test IDs (`device-05` and `device-06`) once with matching labels, in a different row order, and exits 0:
 
 ```text
-python -m ml_failure_lab check-predictions test.csv preds.csv --id-column id --prediction-column pred
+python -m ml_failure_lab check-predictions examples/split-check/labeled-test.csv examples/split-check/predictions-pass.csv --id-column source_id --prediction-column pred --label-column label
 ```
 
-With `test.csv` containing IDs `A`, `B`, `C` and `preds.csv` containing `A` twice and `D` once, the command exits 1 and prints:
+```text
+Test rows: 2
+Prediction rows: 2
+Coverage: 100.0%
+Missing predictions: 0
+Extra predictions: 0
+Repeated predictions: 0
+Label mismatches: 0
+```
+
+The failing example omits `device-06`, adds an extra `device-07`, repeats `device-05` with a mismatched `rare` label on the second row, and exits 1:
 
 ```text
-Test rows: 3
+python -m ml_failure_lab check-predictions examples/split-check/labeled-test.csv examples/split-check/predictions-fail.csv --id-column source_id --prediction-column pred --label-column label
+```
+
+```text
+Test rows: 2
 Prediction rows: 3
-Coverage: 33.3%
-Missing predictions: 2
-  Examples: B, C
+Coverage: 50.0%
+Missing predictions: 1
+  Examples: device-06
 Extra predictions: 1
-  Examples: D
+  Examples: device-07
 Repeated predictions: 1
-  Examples: A
+  Examples: device-05
+Label mismatches: 1
+  Examples: device-05
 ```
 
 Row order does not matter. The command exits 0 when every test ID has exactly one prediction and there are no extras, 1 when any ID is missing, extra, or repeated, and 2 for invalid input (missing column, blank checked value, malformed or empty CSV, or a repeated ID in the test file). Add `--json` for structured output.

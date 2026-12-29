@@ -458,3 +458,78 @@ def test_invalid_prediction_delimiter_exits_two(tmp_path, capsys, delimiter):
     error = capsys.readouterr().err
     assert "delimiter" in error
     assert "Traceback" not in error
+
+
+EXAMPLES_DIR = Path(__file__).resolve().parents[1] / "examples" / "split-check"
+
+
+def test_checked_in_passing_predictions_example_exits_zero(capsys) -> None:
+    args = [
+        "check-predictions",
+        str(EXAMPLES_DIR / "labeled-test.csv"),
+        str(EXAMPLES_DIR / "predictions-pass.csv"),
+        "--id-column",
+        "source_id",
+        "--prediction-column",
+        "pred",
+        "--label-column",
+        "label",
+    ]
+    assert main([*args, "--json"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["test_rows"] == 2
+    assert report["prediction_rows"] == 2
+    assert math.isclose(report["coverage"], 1.0, rel_tol=1e-5, abs_tol=1e-5)
+    assert report["missing_predictions"] == {"count": 0, "examples": []}
+    assert report["extra_predictions"] == {"count": 0, "examples": []}
+    assert report["repeated_predictions"] == {"count": 0, "examples": []}
+    assert report["label_mismatches"] == {"count": 0, "examples": []}
+
+    assert main(args) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "Test rows: 2",
+        "Prediction rows: 2",
+        "Coverage: 100.0%",
+        "Missing predictions: 0",
+        "Extra predictions: 0",
+        "Repeated predictions: 0",
+        "Label mismatches: 0",
+    ]
+
+
+def test_checked_in_failing_predictions_example_exits_one(capsys) -> None:
+    args = [
+        "check-predictions",
+        str(EXAMPLES_DIR / "labeled-test.csv"),
+        str(EXAMPLES_DIR / "predictions-fail.csv"),
+        "--id-column",
+        "source_id",
+        "--prediction-column",
+        "pred",
+        "--label-column",
+        "label",
+    ]
+    assert main([*args, "--json"]) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert report["test_rows"] == 2
+    assert report["prediction_rows"] == 3
+    assert math.isclose(report["coverage"], 0.5, rel_tol=1e-5, abs_tol=1e-5)
+    assert report["missing_predictions"] == {"count": 1, "examples": ["device-06"]}
+    assert report["extra_predictions"] == {"count": 1, "examples": ["device-07"]}
+    assert report["repeated_predictions"] == {"count": 1, "examples": ["device-05"]}
+    assert report["label_mismatches"] == {"count": 1, "examples": ["device-05"]}
+
+    assert main(args) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        "Test rows: 2",
+        "Prediction rows: 3",
+        "Coverage: 50.0%",
+        "Missing predictions: 1",
+        "  Examples: device-06",
+        "Extra predictions: 1",
+        "  Examples: device-07",
+        "Repeated predictions: 1",
+        "  Examples: device-05",
+        "Label mismatches: 1",
+        "  Examples: device-05",
+    ]
