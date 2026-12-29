@@ -25,9 +25,21 @@ def main(argv: list[str] | None = None) -> int:
     )
     split_parser.add_argument("--require-new-ids", action="store_true")
     split_parser.add_argument(
+        "--group-columns",
+        nargs="+",
+        action="extend",
+        metavar="NAME",
+        help="Check each group column for values shared between train and test",
+    )
+    split_parser.add_argument(
+        "--require-new-groups",
+        action="store_true",
+        help="Fail on any shared group value (needs --group-columns)",
+    )
+    split_parser.add_argument(
         "--all-features",
         action="store_true",
-        help="Compare every column except the declared ID, label and time columns",
+        help="Compare every column except the declared ID, group, label and time columns",
     )
     split_parser.add_argument(
         "--require-new-features",
@@ -66,7 +78,7 @@ def main(argv: list[str] | None = None) -> int:
     split_parser.add_argument(
         "--no-examples",
         action="store_true",
-        help="Omit shared ID, near-match ID and feature-row examples from the report",
+        help="Omit shared ID, near-match ID, group and feature-row examples from the report",
     )
     split_parser.add_argument(
         "--delimiter", default=",", help="One-character field separator, or tab"
@@ -161,6 +173,8 @@ def main(argv: list[str] | None = None) -> int:
                 round_decimals=args.round_decimals,
                 require_all_classes=args.require_all_classes,
                 require_new_features=args.require_new_features,
+                group_columns=args.group_columns,
+                require_new_groups=args.require_new_groups,
                 no_examples=args.no_examples,
                 delimiter="\t" if args.delimiter == "tab" else args.delimiter,
                 all_features=args.all_features,
@@ -186,6 +200,11 @@ def main(argv: list[str] | None = None) -> int:
                 f"Test rows with shared IDs: {result['affected_test_rows']} "
                 f"({result['affected_test_fraction']:.1%})"
             )
+            for column, group in (result["group_overlap"] or {}).items():
+                print(
+                    f"{column}: {group['shared_values']} shared values, "
+                    f"{group['affected_test_rows']} affected test rows"
+                )
             overlap = result["exact_feature_overlap"]
             if overlap is not None:
                 if args.round_decimals is not None:
