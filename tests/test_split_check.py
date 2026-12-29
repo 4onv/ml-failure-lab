@@ -1916,7 +1916,9 @@ def test_group_examples_are_sorted_limited_and_optional(tmp_path):
     test = write_csv(tmp_path / "test.csv", [*rows, ("other", "G", "1")], header)
     report = check_split(train, test, "id", group_columns=["device"])
     assert report["group_overlap"]["device"] == {
-        "shared_values": 6, "affected_test_rows": 6, "examples": list("ABCDE")
+        "shared_values": 6,
+        "affected_test_rows": 6,
+        "examples": list("ABCDE"),
     }
     hidden = check_split(
         train, test, "id", group_columns=["device"], all_features=True, no_examples=True
@@ -1931,26 +1933,34 @@ def test_feature_normalization_does_not_change_group_values(tmp_path):
     train = write_csv(tmp_path / "train.csv", [("a", "01", "1.0")], header)
     test = write_csv(tmp_path / "test.csv", [("b", "1", "1")], header)
     report = check_split(
-        train, test, "id", all_features=True, normalize_features=True,
-        group_columns=["device"], require_new_groups=True,
+        train,
+        test,
+        "id",
+        all_features=True,
+        normalize_features=True,
+        group_columns=["device"],
+        require_new_groups=True,
     )
     assert report["group_overlap"]["device"]["shared_values"] == 0
     assert report["exact_feature_overlap"]["affected_test_rows"] == 1
     assert report["status"] == "PASS"
 
 
-@pytest.mark.parametrize("options", [
-    ["--require-new-groups"],
-    ["--group-columns", "device", "device"],
-    ["--group-columns", "device", "--group-columns", "device"],
-    ["--group-columns", "id"],
-    ["--group-columns", "device", "--features", "device"],
-    ["--group-columns", "device", "--time-column", "device"],
-    ["--group-columns", "device", "--label-column", "device"],
-    ["--group-columns", "unknown"],
-    ["--group-columns", "blank"],
-    ["--group-columns", " "],
-])
+@pytest.mark.parametrize(
+    "options",
+    [
+        ["--require-new-groups"],
+        ["--group-columns", "device", "device"],
+        ["--group-columns", "device", "--group-columns", "device"],
+        ["--group-columns", "id"],
+        ["--group-columns", "device", "--features", "device"],
+        ["--group-columns", "device", "--time-column", "device"],
+        ["--group-columns", "device", "--label-column", "device"],
+        ["--group-columns", "unknown"],
+        ["--group-columns", "blank"],
+        ["--group-columns", " "],
+    ],
+)
 def test_invalid_groups_are_input_errors(tmp_path, options):
     path = write_csv(tmp_path / "split.csv", [("1", "2026-01-01", "  ")], ("id", "device", "blank"))
     with pytest.raises(SystemExit) as exc:
