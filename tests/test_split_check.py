@@ -1933,3 +1933,95 @@ def test_check_split_unicode_report_survives_cp1252_stdout(tmp_path):
     assert "Traceback" not in id_err
     assert "Example shared IDs: \\u732b" in id_out
     assert "Disjoint IDs do not rule out other leakage" in id_out
+
+
+def test_group_overlap_is_per_column_and_independent_of_record_ids(tmp_path, capsys):
+    header = ("id", "site", "device", "reading")
+    train = write_csv(
+        tmp_path / "train.csv", [("a", "A", "01", "3"), ("b", "B", "02", "4")], header
+    )
+    test = write_csv(
+        tmp_path / "test.csv",
+        [("c", "B", "2", "3"), ("d", "B", "01 ", "7"), ("e", "A", "03", "8")],
+        header,
+    )
+    assert check_split(train, test, "id")["group_overlap"] is None
+    report = check_split(train, test, "id", group_columns=["site", "device"])
+    assert report["status"] == "INFO"
+    assert report["shared_ids"] == report["affected_test_rows"] == 0
+    assert report["group_overlap"] == {
+        "site": {"shared_values": 2, "affected_test_rows": 3, "examples": ["A", "B"]},
+        "device": {"shared_values": 0, "affected_test_rows": 0, "examples": []},
+    }
+    args = ["check-split", str(train), str(test), "--id-column", "id", "--group-columns"]
+    assert main([*args, "site", "device", "--require-new-ids"]) == 0
+    text = capsys.readouterr().out
+    assert "site: 2 shared values, 3 affected test rows" in text
+    assert "device: 0 shared values, 0 affected test rows" in text
+    assert main([*args, "device", "--require-new-groups"]) == 0
+    capsys.readouterr()
+    assert main([*args, "device", "site", "--require-new-groups", "--json"]) == 1
+    failed = json.loads(capsys.readouterr().out)
+    assert failed["status"] == "FAIL"
+    assert failed["group_overlap"] == report["group_overlap"]
+    assert main([*args, "site", "--no-examples", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["group_overlap"]["site"]["examples"] is None
+
+
+def test_group_examples_are_sorted_limited_and_optional(tmp_path):
+    header = ("id", "device", "feature")
+    rows = [(str(i), name, "1") for i, name in enumerate("FEDCBA")]
+    train = write_csv(tmp_path / "train.csv", rows, header)
+    test = write_csv(tmp_path / "test.csv", [*rows, ("other", "G", "1")], header)
+    report = check_split(train, test, "id", group_columns=["device"])
+    assert report["group_overlap"]["device"] == {
+        "shared_values": 6,
+        "affected_test_rows": 6,
+        "examples": list("ABCDE"),
+    }
+    hidden = check_split(
+        train, test, "id", group_columns=["device"], all_features=True, no_examples=True
+    )
+    assert hidden["group_overlap"]["device"]["examples"] is None
+    assert hidden["exact_feature_overlap"]["columns"] == ["feature"]
+    assert hidden["exact_feature_overlap"]["affected_test_rows"] == 7
+
+
+def test_feature_normalization_does_not_change_group_values(tmp_path):
+    header = ("id", "device", "reading")
+    train = write_csv(tmp_path / "train.csv", [("a", "01", "1.0")], header)
+    test = write_csv(tmp_path / "test.csv", [("b", "1", "1")], header)
+    report = check_split(
+        train,
+        test,
+        "id",
+        all_features=True,
+        normalize_features=True,
+        group_columns=["device"],
+        require_new_groups=True,
+    )
+    assert report["group_overlap"]["device"]["shared_values"] == 0
+    assert report["exact_feature_overlap"]["affected_test_rows"] == 1
+    assert report["status"] == "PASS"
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        ["--require-new-groups"],
+        ["--group-columns", "device", "device"],
+        ["--group-columns", "device", "--group-columns", "device"],
+        ["--group-columns", "id"],
+        ["--group-columns", "device", "--features", "device"],
+        ["--group-columns", "device", "--time-column", "device"],
+        ["--group-columns", "device", "--label-column", "device"],
+        ["--group-columns", "unknown"],
+        ["--group-columns", "blank"],
+        ["--group-columns", " "],
+    ],
+)
+def test_invalid_groups_are_input_errors(tmp_path, options):
+    path = write_csv(tmp_path / "split.csv", [("1", "2026-01-01", "  ")], ("id", "device", "blank"))
+    with pytest.raises(SystemExit) as exc:
+        main(["check-split", str(path), str(path), "--id-column", "id", *options])
+    assert exc.value.code == 2

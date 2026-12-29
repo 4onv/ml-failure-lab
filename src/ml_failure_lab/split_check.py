@@ -83,6 +83,7 @@ def read_rows(
     round_decimals: int | None = None,
     *,
     train_cutoff: datetime | None = None,
+    group_columns: list[str] | None = None,
     delimiter: str = ",",
 ) -> tuple[
     int,
@@ -94,10 +95,13 @@ def read_rows(
     datetime | None,
     dict[tuple[str, ...], set[str]],
     int,
+    dict[str, Counter[str]],
 ]:
-    """Stream IDs, feature/label counts and associations, time bounds and cutoff hits."""
+    """Stream IDs, group counts, features, labels, time bounds and cutoff hits."""
+    group_counts = {column: Counter() for column in group_columns or []}
     wanted = [
         *columns,
+        *group_counts,
         *([time_column] if time_column else []),
         *([label_column] if label_column else []),
     ]
@@ -128,6 +132,8 @@ def read_rows(
             row_count += 1
             identifiers.add(row[columns[0]])
             identifier_counts[row[columns[0]]] += 1
+            for column, counts in group_counts.items():
+                counts[row[column]] += 1
             if len(columns) > 1:
                 feature_row = tuple(
                     normalize_feature(row[column], round_decimals)
@@ -158,6 +164,7 @@ def read_rows(
         earliest_time,
         feature_labels,
         rows_at_or_before_cutoff,
+        group_counts,
     )
 
 
@@ -200,8 +207,17 @@ def check_split(
     all_features: bool = False,
     min_gap_days: float | None = None,
     delimiter: str = ",",
+    group_columns: list[str] | None = None,
+    require_new_groups: bool = False,
 ) -> dict:
     delimiter = validate_delimiter(delimiter)
+    groups = group_columns or []
+    if require_new_groups and not groups:
+        raise ValueError("--require-new-groups needs --group-columns.")
+    if len(groups) != len(set(groups)) or any(not name.strip() for name in groups):
+        raise ValueError("Group columns must be unique and nonblank.")
+    if set(groups).intersection({id_column, time_column, label_column, *(features or [])}):
+        raise ValueError("Group columns must exclude the ID, feature, time and label columns.")
     if min_gap_days is not None:
         if not time_column:
             raise ValueError("--min-gap-days needs --time-column.")
@@ -221,7 +237,7 @@ def check_split(
         header = read_header(train_path, delimiter)
         if set(header) != set(read_header(test_path, delimiter)):
             raise ValueError("--all-features needs the same columns in both CSV files.")
-        excluded = {id_column, label_column, time_column}
+        excluded = {id_column, label_column, time_column, *groups}
         features = [name for name in header if name not in excluded]
         if not features:
             raise ValueError("--all-features found no feature columns after exclusions.")
@@ -248,6 +264,7 @@ def check_split(
         earliest_train,
         train_feature_labels,
         _,
+        train_groups,
     ) = read_rows(
         train_path,
         columns,
@@ -255,6 +272,7 @@ def check_split(
         label_column,
         normalize_features,
         round_decimals,
+        group_columns=groups,
         delimiter=delimiter,
     )
     (
@@ -267,6 +285,7 @@ def check_split(
         earliest_test,
         test_feature_labels,
         time_overlap_rows,
+        test_groups,
     ) = read_rows(
         test_path,
         columns,
@@ -275,6 +294,7 @@ def check_split(
         normalize_features,
         round_decimals,
         train_cutoff=latest_train,
+        group_columns=groups,
         delimiter=delimiter,
     )
     shared = train_ids & test_ids
@@ -301,6 +321,14 @@ def check_split(
         )
         near_match_ids["examples"] = [list(pair) for pair in near_pairs[:5]]
     shared_id_rows = sum(test_id_counts[identifier] for identifier in shared)
+    group_overlap = {}
+    for column in groups:
+        common = train_groups[column].keys() & test_groups[column].keys()
+        group_overlap[column] = {
+            "shared_values": len(common),
+            "affected_test_rows": sum(test_groups[column][value] for value in common),
+            "examples": None if no_examples else sorted(common)[:5],
+        }
     feature_overlap = None
     if features:
         repeated = train_counts.keys() & test_counts.keys()
@@ -372,6 +400,7 @@ def check_split(
         missing_somewhere = []
     requirements = [
         *(["new IDs"] if require_new_ids else []),
+        *(["new groups"] if require_new_groups else []),
         *(["new feature rows"] if require_new_features else []),
         *(["time order"] if time_order else []),
         *([f"minimum time gap of {min_gap_days} days"] if min_gap_days is not None else []),
@@ -379,6 +408,7 @@ def check_split(
     ]
     failed = (
         (require_new_ids and shared)
+        or (require_new_groups and any(g["shared_values"] for g in group_overlap.values()))
         or (
             require_new_features
             and feature_overlap is not None
@@ -398,6 +428,7 @@ def check_split(
         "near_match_ids": near_match_ids,
         "affected_test_rows": shared_id_rows,
         "affected_test_fraction": shared_id_rows / test_rows,
+        "group_overlap": group_overlap or None,
         "exact_feature_overlap": feature_overlap,
         "time_order": time_order,
         "label_distribution": label_distribution,
@@ -405,7 +436,7 @@ def check_split(
         "requirement": " and ".join(requirements) or "inspect only",
         "status": ("FAIL" if failed else "PASS") if requirements else "INFO",
         "limitation": (
-            "Only the selected IDs and exact CSV feature strings are compared. "
+            "Only the selected IDs, group values and features are compared. "
             "Matching feature values can occur in independent records. "
             "Timestamps are compared as instants and do not by themselves show "
             "that the split predates the outcomes. "
