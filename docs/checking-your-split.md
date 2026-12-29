@@ -1,6 +1,6 @@
 # Check your own CSV split
 
-The experiments teach a mechanism with small synthetic inputs. This command applies two specific checks to your own CSV files, locally. It does not upload data.
+The experiments teach a mechanism with small synthetic inputs. This command applies these checks to your own CSV files, locally. It does not upload data.
 
 An ID identifies the source you want to hold out, such as a person, device or original image. Multiple records can share that ID. Choose a source ID rather than a newly assigned row number if the question is performance on new sources.
 
@@ -24,7 +24,7 @@ the delimiter. Use a single character other than a double quote or newline (or t
 word `tab`); invalid values exit 2. Python callers can supply `delimiter="\t"` or
 `delimiter=";"` to either check function.
 
-Use `--all-features` when every column except the declared ID, label and time belongs in the comparison.
+Use `--all-features` when every column except the declared ID, group, label and time belongs in the comparison.
 
 ```text
 python -m ml_failure_lab check-split examples/split-check/train.csv examples/split-check/test-overlap.csv --id-column source_id --all-features --require-new-features --json
@@ -34,7 +34,7 @@ This compares `measurement_a` and `measurement_b` in training header order, even
 
 The command exits 2 if you combine the two selection options, if the headers differ under `--all-features`, or if no features remain after exclusions. Both modes reject blank values in compared columns and support `--normalize-features`.
 
-Add `--no-examples` when you want to share a report without the ID or feature-row examples. In JSON, `shared_id_examples`, `near_match_ids.examples` and (when features are selected) `exact_feature_overlap.examples` are `null`, even when there are no matches. A missing feature check still has `exact_feature_overlap: null`. Text output omits the two example lines and shows only the count on the near-match line, when present. Counts, fractions, requirements, status and exit codes are unchanged. The Python API supports `check_split(..., no_examples=True)`. This is not complete anonymization: class names still appear with `--label-column`, and time bounds and input-error messages may still contain values. Review output before sharing.
+Add `--no-examples` when you want to share a report without the ID, group or feature-row examples. In JSON, `shared_id_examples`, `near_match_ids.examples`, each group’s `examples` and (when features are selected) `exact_feature_overlap.examples` are `null`, even when there are no matches. A missing feature check still has `exact_feature_overlap: null`. Text output omits the two example lines and shows only the count on the near-match line, when present. Counts, fractions, requirements, status and exit codes are unchanged. The Python API supports `check_split(..., no_examples=True)`. This is not complete anonymization: class names still appear with `--label-column`, and time bounds and input-error messages may still contain values. Review output before sharing.
 
 Add `--normalize-features` to compare feature rows after trimming outer whitespace, collapsing runs of inner whitespace to one space, and ignoring case, so `Alice Smith ,NYC` matches `alice  smith,nyc`. When examples are enabled, they show normalized values. IDs and labels are still compared exactly. Equivalent finite numeric values also match (for example, `1` and `1.0`, or `0.50` and `0.5`). Finite values are compared without converting to binary floats. Normalized examples use fixed-point notation unless the adjusted exponent is outside -1000 to 1000 or the canonical exponent is below -1000; those values use scientific notation to avoid excessive zero padding. Nonfinite values such as `nan` and `inf` remain text. It does not catch typos, reordered words, or approximate numeric matches such as `0.5` versus `0.50001`.
 
@@ -53,6 +53,22 @@ files, including repeated rows with mixed labels. Feature keys follow
 Without `--label-column`, this value is `null` and the text line is omitted.
 Conflicts are informational: they do not change the status or exit code. They can
 suggest a labeling problem or a missing feature, but do not prove one.
+
+## Check more than one grouping
+
+Two measurements can have different record IDs but come from the same device or site. Keep the ID check and add the other columns you want to inspect.
+
+```text
+python -m ml_failure_lab check-split train.csv test.csv --id-column record_id --group-columns device site --json
+```
+
+The command compares each column separately. If device D7 occurs in training and in three test records, it adds one to `shared_values` for `device` and three to `affected_test_rows`. Those records can also count toward `site`. The top-level ID counts stay unchanged.
+
+Sharing a device is fine when the goal is to predict its next reading. For evaluation on unseen devices, use `--group-columns device --require-new-groups`. The command exits 1 if **any** selected group column overlaps. Without that requirement, group counts are informational. Specifying the requirement without columns exits 2.
+
+Group values are exact strings even with `--normalize-features`, so `01` and `1` are distinct. Name each group column once and keep it separate from the ID, time, label and explicit feature columns. Both files must contain each column with nonblank values. Invalid input exits 2.
+
+In Python, pass `group_columns=["device", "site"]` and optionally `require_new_groups=True` to `check_split`. In JSON, `group_overlap` is `null` without group columns. Otherwise it maps each column name to the two counts and up to five sorted shared values in `examples`. With `--no-examples`, that field is `null`.
 
 ## Read the overlap percentages
 
